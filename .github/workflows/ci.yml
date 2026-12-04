@@ -25,7 +25,8 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze
+        # info 级别（如 SDK 的 deprecation 提示）不算失败，只看 error/warning
+        run: flutter analyze --no-fatal-infos
 
       - name: Test
         run: flutter test
