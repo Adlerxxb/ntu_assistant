@@ -1,17 +1,14 @@
 # 截图目录
 
-README 里引用的截图放在这里（真机截图，建议 1080×2400 左右、深色/浅色各一套）。
-
-计划包含：
+README 里引用的真机截图（已脱敏，无学号/姓名）。
 
 | 文件名 | 内容 |
 |---|---|
-| `app_icon.png` | 应用图标（已有） |
-| `timetable-week.png` | 课表周视图 |
-| `timetable-day.png` | 课表日视图 |
-| `empty-room.png` | 空教室查询 |
-| `study.png` | 学习（成绩/考试） |
-| `profile.png` | 我的页面 |
-| `dark.png` | 深色模式课表 |
+| `app_icon.png` | 应用图标 |
+| `timetable-week.jpg` | 课表周视图 |
+| `empty-room.jpg` | 空教室查询 |
+| `campus.jpg` | 校园事务 |
+| `profile.jpg` | 我的页面 |
 
+还可以补充：日视图、学习（成绩/考试）、深色模式课表。
 截图前请确认画面里**没有**学号、姓名、手机号等个人信息（课程名/教室名没问题）。

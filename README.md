@@ -25,7 +25,14 @@
 
 ## 截图
 
-> 真机截图整理中，欢迎自取体验后补充。图标见上方。
+<p align="center">
+  <img src="docs/screenshots/timetable-week.jpg" width="230" alt="课表周视图">
+  <img src="docs/screenshots/empty-room.jpg" width="230" alt="空教室查询">
+</p>
+<p align="center">
+  <img src="docs/screenshots/campus.jpg" width="230" alt="校园事务">
+  <img src="docs/screenshots/profile.jpg" width="230" alt="我的">
+</p>
 
 ## 技术栈
 

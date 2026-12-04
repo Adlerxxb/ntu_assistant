@@ -51,12 +51,13 @@ app.*.map.json
 # 本机环境（含个人 SDK 路径）
 /android/local.properties
 /android/.gradle/
+/android/key.properties
 /android/app/*.jks
 /android/app/*.keystore
-/android/key.properties
 *.jks
 *.keystore
 key.properties
+release-keystore.jks
 
 # 构建产物（APK 请发 Releases，不进仓库）
 *.apk

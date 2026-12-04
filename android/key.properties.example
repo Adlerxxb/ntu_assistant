@@ -1,0 +1,6 @@
+# 复制成 android/key.properties 后填写真实值（该文件已被 .gitignore 忽略，不要提交）
+# storeFile 可以写相对 android/ 的路径，也可以写绝对路径
+storeFile=../release-keystore.jks
+storePassword=你的keystore密码
+keyAlias=ntu_assistant
+keyPassword=你的key密码
