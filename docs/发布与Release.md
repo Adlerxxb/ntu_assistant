@@ -13,14 +13,28 @@
 
 ## 2. 生成签名 keystore（只做一次）
 
+`keytool` 在 JDK 的 `bin` 目录里，通常没加到 PATH。用完整路径执行（按你的 JDK 安装位置改）：
+
 ```powershell
-cd D:\DeepseekHarness_workspace\ntu_assistant
-keytool -genkeypair -v -keystore android\release-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias ntu_assistant
+cd <repo>
+& "C:\Program Files\Java\jdk-21.0.11\bin\keytool.exe" -genkeypair -v `
+  -keystore android\release-keystore.jks -keyalg RSA -keysize 2048 `
+  -validity 10000 -alias ntu_assistant
 ```
 
-- `keytool` 在 JDK 的 bin 目录（你配的 JDK 21）；
-- 会问姓名/组织/城市等，随便填（只用于证书信息）；
-- **keystore 和密码一定要备份**：丢了就无法给已装用户升级（只能换包名重发）。
+或者把 JDK 的 `bin` 加进 PATH 后直接用 `keytool`：
+
+```powershell
+$env:Path = "C:\Program Files\Java\jdk-21.0.11\bin;$env:Path"   # 只对当前窗口生效
+```
+
+交互过程：
+1. 输入 **keystore 密码**（两次）；
+2. 姓名/组织/城市等，可以随便填（只进证书信息，不影响使用）；
+3. 确认 `y`。
+
+> 密码和 jks 文件一定要备份：丢了就无法给已装用户升级（只能换包名重发）。
+> 如果第 3 步提示「密钥密码是否与 keystore 密码相同」，直接回车就是相同——`key.properties` 里 `keyPassword` 填同一个密码即可。
 
 ## 3. 配置 android/key.properties
 

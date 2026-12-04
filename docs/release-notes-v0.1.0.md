@@ -22,9 +22,18 @@
 
 ### 安装
 
-1. 下载 `app-release.apk`；
+1. 下载 `ntu_assistant-v0.1.0.apk`（通用包，56.6 MB，含 arm64-v8a / armeabi-v7a / x86_64）；
 2. 手机允许「安装未知来源应用」后安装；
 3. 如果你之前装过 debug 版本，需要先卸载（签名不同）。
+
+**校验（可选）**：下载后核对 SHA-256，应为
+
+```
+553DD1A15EA8BFA81AD75C9753C0FAA0F714D84A8C8032EF023DE6E5BC5303DD
+```
+
+> 想要更小的包可以自己构建：`flutter build apk --release --split-per-abi`，
+> 其中 `app-arm64-v8a-release.apk` 适合绝大多数手机。
 
 ### 隐私
 
