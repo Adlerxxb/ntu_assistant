@@ -1,0 +1,40 @@
+group 'com.it_nomads.fluttersecurestorage'
+version '1.0-SNAPSHOT'
+
+// 说明：这是 flutter_secure_storage 9.2.4 的本地补丁版（third_party）。
+// 原版 buildscript 写死 AGP 8.5.1，且用 minSdkVersion 等旧 DSL；这里对齐 AGP 9。
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    if (project.android.hasProperty("namespace")) {
+        namespace("com.it_nomads.fluttersecurestorage")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileSdk 36
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    defaultConfig {
+        minSdk 19
+    }
+}
+
+dependencies {
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+    implementation 'com.google.crypto.tink:tink-android:1.9.0'
+}

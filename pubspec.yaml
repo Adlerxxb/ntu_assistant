@@ -1,0 +1,38 @@
+name: ntu_assistant
+description: 南通大学课程表助手（课表 / 提醒 / 空教室）
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  http: ^1.2.0
+  flutter_inappwebview: ^6.1.5
+  flutter_secure_storage: ^9.2.2
+  device_calendar: ^4.3.3
+  # device_calendar 的传递依赖，代码里直接 import 了 timezone；
+  # 显式声明 + 与 device_calendar 自身的约束（^0.9.0）对齐，避免依赖解析变化后编译失败。
+  timezone: ^0.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+# 这三个插件官方最新版都停留在 2024 年，用的是 AGP 9 已删除的 DSL，
+# 而 Flutter 3.50 强制 Gradle>=9.3.1 + AGP 9，所以改为引用 third_party/ 下的补丁版。
+# 插件官方更新后可以删掉这些 override 并升级依赖。
+dependency_overrides:
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android
+  device_calendar:
+    path: third_party/device_calendar
+  flutter_secure_storage:
+    path: third_party/flutter_secure_storage
+
+flutter:
+  uses-material-design: true

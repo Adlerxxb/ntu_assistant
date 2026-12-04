@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 应用图标（自适应图标）背景色，与图标渐变主色一致 -->
+    <color name="ic_launcher_background">#2F6BFF</color>
+    <!-- 启动闪屏背景（浅色模式）：和 App 课表白底 + 品牌蓝呼应 -->
+    <color name="launch_background">#EEF3FF</color>
+</resources>

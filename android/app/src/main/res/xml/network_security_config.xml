@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  校内系统（尤其统一身份认证 authserver.ntu.edu.cn）有部分页面是 http 明文，
+  Android 9 (API 28) 起默认禁止明文流量，会导致 WebView 报
+  net::ERR_CLEARTEXT_NOT_PERMITTED 而无法登录。
+  这里只对 ntu.edu.cn 及其子域放行明文，其他域名仍强制 HTTPS。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ntu.edu.cn</domain>
+    </domain-config>
+</network-security-config>

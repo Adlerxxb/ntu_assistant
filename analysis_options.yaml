@@ -1,0 +1,16 @@
+# 分析器配置（不依赖 flutter_lints，避免额外依赖）
+analyzer:
+  exclude:
+    # third_party/ 是打了补丁的第三方插件源码，含它们的 example/ 演示工程
+    # （依赖 intl/uuid 等本工程没有的包），不参与构建，也不需要跟我们的规范对齐。
+    - third_party/**
+    - build/**
+    - android/**
+    - web/**
+    - ios/**
+  errors:
+    unused_element: ignore
+    unused_field: ignore
+    # Flutter 3.47+ 把 Material 库拆到了 package:material_ui，官方仍兼容
+    # package:flutter/material.dart，只是标记为 deprecated。等生态稳定后统一迁移。
+    deprecated_member_use: ignore
