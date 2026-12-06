@@ -13,8 +13,10 @@
 //    Dart 侧用 `Map<int, Completer<NtuHttpResult>>` 找到对应请求并完成它；
 // 4. 单次请求 20 秒超时；[close] 释放隐藏 WebView 并让所有挂起请求立刻失败。
 //
-// 说明：这里**不**做登录态 / 权限判断——响应文本原样交给 `NtuApi` 统一处理，
-// 保证和 Dart http 实现的行为完全一致。
+// 说明：业务响应（权限 / 登录页 HTML / JSON 结构）仍然原样交给 `NtuApi` 统一
+// 处理，保证和 Dart http 实现的行为一致；这里只多做一件事——页面被 SSO 重定向
+// 到非教务系统域时，把随后必然发生的跨域 `Failed to fetch` 识别成
+// [NtuAuthExpiredException]，避免 UI 把它当成看不懂的网络错误。
 
 import 'dart:async';
 import 'dart:convert';
@@ -51,6 +53,14 @@ class NtuBridgeTransport implements NtuTransport {
   /// WebView 页面控制器（注册 JS 回调 / 执行 JS 都靠它）。
   InAppWebViewController? _controller;
 
+  /// 最近一次 `onLoadStop` 落到的最终 URL。
+  ///
+  /// 登录态有效时应该还在教务系统域；被 SSO 重定向后会变成统一身份认证
+  /// （authserver / ehall 等）的域，此时页面里 fetch 教务系统接口就是跨域请求，
+  /// 必然被 CORS 拦成 `Failed to fetch` —— 这是「登录过期」的可观测信号。
+  /// 加载过程中可能还没记录（null），此时不判过期，交给后续超时 / JS 错误路径。
+  Uri? _landedUri;
+
   /// 「页面加载完成」信号；[close] 会提前唤醒它，避免启动流程一直挂着。
   Completer<void>? _ready;
 
@@ -66,6 +76,17 @@ class NtuBridgeTransport implements NtuTransport {
   final Map<int, Completer<NtuHttpResult>> _pending =
       <int, Completer<NtuHttpResult>>{};
 
+  /// 桥接页面是否还在教务系统域（被 SSO 重定向后会变成 authserver/ehall 等域）。
+  ///
+  /// 只在已经记录到落点、且主机名明确不匹配时才判过期：`onLoadStop` 可能比
+  /// 本次 fetch 晚到，加载中途不能凭「还没记录」就误判成登录过期。
+  bool get _isOnExpectedOrigin {
+    final landed = _landedUri;
+    if (landed == null) return true; // 还没加载完，交给后续超时
+    final expected = Uri.parse(startUrl);
+    return landed.host == expected.host;
+  }
+
   @override
   Future<NtuHttpResult> post(
     String path, {
@@ -75,6 +96,11 @@ class NtuBridgeTransport implements NtuTransport {
     await _ensureStarted();
     if (_closed) {
       throw const NtuApiException('WebView 桥接已关闭');
+    }
+    // 首页被 302 到统一身份认证：页面已经不在教务系统域，从这里 fetch 必然
+    // 跨域失败。先判掉，UI 才能把「登录过期」和真正的网络错误区分开。
+    if (!_isOnExpectedOrigin) {
+      throw const NtuAuthExpiredException('教务系统登录已过期，请重新登录');
     }
     final controller = _controller;
     if (controller == null) {
@@ -119,6 +145,11 @@ class NtuBridgeTransport implements NtuTransport {
 
     // 0 = JS 里 fetch 直接抛异常（网络断了 / 被拦截 / 跨域等）。
     if (result.statusCode == 0 || result.text.startsWith('JSERR:')) {
+      // 页面被重定向到统一身份认证后，在登录页里 fetch 教务系统域会因跨域失败
+      // （`JSERR:Failed to fetch`）。这种失败本质是登录过期，不是网络故障。
+      if (!_isOnExpectedOrigin) {
+        throw const NtuAuthExpiredException('教务系统登录已过期，请重新登录');
+      }
       throw NtuApiException('WebView 请求失败：${_snippet(result.text)}');
     }
     return result;
@@ -182,6 +213,8 @@ class NtuBridgeTransport implements NtuTransport {
     }
     final ready = Completer<void>();
     _ready = ready;
+    // 新一轮启动：上一个页面的落点作废，等本次 onLoadStop 重新记录。
+    _landedUri = null;
 
     // 只用最保守的构造参数子集：initialUrlRequest + initialSettings +
     // onWebViewCreated + onLoadStop（这些在 flutter_inappwebview 6.x 的
@@ -203,6 +236,16 @@ class NtuBridgeTransport implements NtuTransport {
         );
       },
       onLoadStop: (controller, url) {
+        // 记录最终落点：被 SSO 重定向后 host 会变，用来识别登录过期。
+        // 重定向链上 onLoadStop 可能触发多次，每次都以最后一次为准；
+        // 解析不出 host 的页面（如 about:blank）不覆盖，避免误判。
+        final raw = url?.toString();
+        if (raw != null && raw.isNotEmpty) {
+          final landed = Uri.tryParse(raw);
+          if (landed != null && landed.host.isNotEmpty) {
+            _landedUri = landed;
+          }
+        }
         if (!ready.isCompleted) {
           ready.complete();
         }

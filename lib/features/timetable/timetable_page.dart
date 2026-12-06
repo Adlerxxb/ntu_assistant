@@ -5,6 +5,7 @@ import '../../app/theme.dart';
 import '../../data/course.dart';
 import '../../data/course_repository.dart';
 import '../../data/schedule_settings.dart';
+import '../../schools/ntu/ntu_transport.dart';
 import '../auth/login_page.dart';
 import '../empty_room/empty_room_page.dart';
 import 'course_search_page.dart';
@@ -483,6 +484,45 @@ class _TimetablePageState extends State<TimetablePage> {
     );
   }
 
+  /// 顶部横幅的「多久没更新」文案：不足一天统一说「超过 12 小时」，
+  /// 避免显示「已 0 天未更新」这种看不懂的说法。
+  String _staleText(DateTime? cacheTime) {
+    final time = cacheTime;
+    if (time == null) return '课表还没有同步过';
+    final days = DateTime.now().difference(time).inDays;
+    return days >= 1 ? '课表已 $days 天未更新' : '课表已超过 12 小时未更新';
+  }
+
+  /// 顶部横幅的「同步」按钮：手动同步一次，成功 / 失败都只给一句人话。
+  Future<void> _syncFromBanner() async {
+    final repo = CourseRepository.instance;
+    if (!repo.isBound) {
+      // 会话已经被确认失效清掉了：直接引导登录，别让用户看到「还没有登录」这种内部报错。
+      await _openLogin();
+      return;
+    }
+    try {
+      final result = await repo.sync();
+      if (!mounted) return;
+      _snack('同步完成：${result.courseCount} 条课程安排');
+    } on NtuAuthExpiredException {
+      // 仓库已置 sessionExpired，横幅下一帧会切成「重新登录」。
+      if (!mounted) return;
+      _snack('登录已过期，请重新登录');
+    } catch (error) {
+      if (!mounted) return;
+      _snack('同步失败：${_friendlySyncError(error)}');
+    }
+  }
+
+  /// 把同步异常转成用户看得懂的一句话：不再直接暴露异常类型名和 JS 错误码。
+  String _friendlySyncError(Object error) {
+    if (error is NtuApiException) {
+      return error.message.replaceFirst('JSERR:', '');
+    }
+    return '网络状态不佳，请稍后重试';
+  }
+
   // ── 添加 / 编辑课程 ──────────────────────────────────────────
 
   void _handleEmptyTap(int day, int section) {
@@ -785,6 +825,23 @@ class _TimetablePageState extends State<TimetablePage> {
                 onEmptyRooms: _openEmptyRooms,
                 onSearch: _openSearch,
               ),
+              // 细横幅：登录过期优先于「缓存过期」，两者都不需要时完全不占高度。
+              if (repo.sessionExpired)
+                _SyncStatusBanner(
+                  text: '登录已过期，课表可能不是最新',
+                  actionLabel: '重新登录',
+                  onAction: () {
+                    _openLogin();
+                  },
+                )
+              else if (repo.cacheStale && repo.hasCachedTimetable)
+                _SyncStatusBanner(
+                  text: _staleText(repo.cacheTime),
+                  actionLabel: '同步',
+                  onAction: () {
+                    _syncFromBanner();
+                  },
+                ),
               if (_dayMode)
                 Expanded(
                   child: showLoginPrompt
@@ -1011,6 +1068,70 @@ class _EmptyRoomChip extends StatelessWidget {
           const SizedBox(width: 4),
           Text('空教室',
               style: TextStyle(fontSize: 11, color: _inkColor(context))),
+        ]),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────── 过期/同步提示横幅 ───────────────────────────
+
+/// 课表顶部的细提示条：登录过期 / 缓存过期时出现，右侧带一个动作按钮。
+///
+/// 不用 [MaterialBanner]：它自带图标、内边距和下划线，占的高度也偏高；
+/// 这里只要一条 36 高、不抢眼但一眼能看见的提示。
+class _SyncStatusBanner extends StatelessWidget {
+  const _SyncStatusBanner({
+    required this.text,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final String text;
+
+  /// 右侧按钮文案：「重新登录」或「同步」
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = _isDark(context);
+    // 浅色用浅黄底 + 深棕字，深色用卡片底 + 暖黄字，和登录页顶部提示一致。
+    final fg = dark ? const Color(0xFFE8C766) : const Color(0xFF8A5A00);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.only(left: 11, right: 2),
+        decoration: BoxDecoration(
+          color: dark ? AppColors.darkCard : const Color(0xFFFFF6E0),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(children: [
+          Icon(Icons.info_outline, size: 14, color: fg),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: fg),
+            ),
+          ),
+          TextButton(
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              foregroundColor: fg,
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: Text(actionLabel),
+          ),
         ]),
       ),
     );

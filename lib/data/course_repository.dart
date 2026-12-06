@@ -107,6 +107,12 @@ class CourseRepository extends ChangeNotifier {
   /// 超过 [autoSyncInterval] 需要后台刷新，也给「我的」页显示上次同步时间。
   DateTime? _cacheTime;
 
+  /// 最近一次同步是否因登录过期失败（UI 用来提示重新登录）。
+  ///
+  /// 登录过期时不静默、也不清课表缓存：课表页展示「登录已过期」横幅，用户仍能
+  /// 看到上次同步的课；重新登录并同步成功后由 [sync] 自动清掉这个标记。
+  bool _sessionExpired = false;
+
   /// 后台静默刷新是否正在进行：避免启动刷新和用户手动同步叠在一起。
   bool _autoSyncing = false;
 
@@ -223,6 +229,19 @@ class CourseRepository extends ChangeNotifier {
   /// 上次同步成功的时间（= 课表缓存写入时间）；从没同步过时为 null。
   DateTime? get lastSyncAt => _cacheTime;
 
+  /// 最近一次同步是否因登录过期失败（UI 用来提示重新登录）。
+  bool get sessionExpired => _sessionExpired;
+
+  /// 课表缓存时间（没同步过为 null）；和 [lastSyncAt] 同义，语义更直白。
+  DateTime? get cacheTime => _cacheTime;
+
+  /// 课表缓存是否过期（没缓存或超过 [autoSyncInterval]）。
+  bool get cacheStale {
+    final time = _cacheTime;
+    if (time == null) return true;
+    return DateTime.now().difference(time) > autoSyncInterval;
+  }
+
   /// 内存里是否有可显示的同步课表（启动时能先看到上次同步的课）。
   bool get hasCachedTimetable => _remoteCourses.isNotEmpty;
 
@@ -249,11 +268,18 @@ class CourseRepository extends ChangeNotifier {
     final SyncResult result;
     try {
       result = await _syncWithBridgeFallback(trimmed);
-    } catch (_) {
+    } catch (error) {
+      // 重新绑定仍然报登录过期（例如刚输入的账号也被踢下线）：保留过期标记，
+      // 让 UI 继续引导重新登录，别退回「看不懂的网络错误」。
+      if (error is NtuAuthExpiredException) {
+        _markSessionExpired();
+      }
       await _releaseApi();
       notifyListeners();
       rethrow;
     }
+    // 重新绑定并同步成功：登录态已恢复，清掉过期标记（sync 内已清，这里兜底）。
+    _clearSessionExpired();
     await _store.save(
       SessionSnapshot(cookie: trimmed, xnm: xnm, xqm: xqm),
     );
@@ -361,11 +387,14 @@ class CourseRepository extends ChangeNotifier {
       // sync() 成功后会更新 _remoteCourses / _cacheTime、写缓存并 notifyListeners
       await sync();
     } on NtuAuthExpiredException {
+      // 登录过期不能静默吞掉：先标记 + 通知，课表页展示「登录已过期」横幅
+      //（缓存保留，用户仍能看到上次同步的课），再复核会话是不是真的失效。
+      _markSessionExpired();
       try {
         // 登录态可能只是「桥接冷启动看不到 WebView 会话」：先复核，确认失效才清会话
         await _confirmAuthExpiredInBackground();
       } catch (_) {
-        // 复核过程本身出错（例如关 WebView 失败）也保持静默：缓存和会话都不动
+        // 复核过程本身出错（例如关 WebView 失败）：保留缓存与过期标记，不再额外提示
       }
     } catch (_) {
       // 断网 / WAF / 解析失败：静默吞掉，缓存还在，UI 无需感知
@@ -393,6 +422,8 @@ class CourseRepository extends ChangeNotifier {
     try {
       await _installAndSync(cookie, null);
     } on NtuAuthExpiredException {
+      // http 也用同一份 Cookie 报过期：确认失效，清会话（缓存保留、过期标记保留）
+      _markSessionExpired();
       await _clearExpiredSession();
     } catch (_) {
       await _releaseApi();
@@ -458,6 +489,9 @@ class CourseRepository extends ChangeNotifier {
     try {
       return await _installAndSync(cookie, null);
     } catch (error, stack) {
+      if (error is NtuAuthExpiredException) {
+        _markSessionExpired();
+      }
       await _releaseApi();
       if (error is NtuAuthExpiredException || kIsWeb) {
         // 登录态问题换传输层也没用；Web 端没有 WebView 可用。
@@ -469,6 +503,9 @@ class CourseRepository extends ChangeNotifier {
           NtuBridgeTransport(startUrl: _bridgeStartUrl, cookie: cookie),
         );
       } catch (bridgeError, bridgeStack) {
+        if (bridgeError is NtuAuthExpiredException) {
+          _markSessionExpired();
+        }
         await _releaseApi();
         if (bridgeError is UnsupportedError ||
             bridgeError is UnimplementedError) {
@@ -504,36 +541,64 @@ class CourseRepository extends ChangeNotifier {
     await _store.clear();
     _student = null;
     clearStudyCache();
+    // 会话虽然清掉了，但课表缓存还是旧的：保留过期标记，课表页继续提示重新登录。
+    _sessionExpired = true;
+    notifyListeners();
+  }
+
+  /// 标记「登录态已过期」并通知 UI；重复调用不重复通知。
+  ///
+  /// 课表缓存刻意保留（不静默、不清缓存），等 [sync] 成功或重新绑定成功后清标记。
+  void _markSessionExpired() {
+    if (_sessionExpired) return;
+    _sessionExpired = true;
+    notifyListeners();
+  }
+
+  /// 同步成功 / 重新绑定成功后清除「登录已过期」标记。
+  void _clearSessionExpired() {
+    if (!_sessionExpired) return;
+    _sessionExpired = false;
     notifyListeners();
   }
 
   /// 拉一次课表（手动同步 / 后台刷新共用）；成功后顺带更新课表缓存。
   ///
   /// 失败时原样抛给调用方：手动同步要弹错误提示，后台刷新由 [autoSyncIfStale] 吞掉。
+  /// 登录过期（[NtuAuthExpiredException]）会先置 [sessionExpired] 并通知 UI，
+  /// 再照常抛出，由调用方引导重新登录。
   Future<SyncResult> sync() async {
     final api = _api;
     if (api == null) {
       throw NtuApiException('还没有登录，先绑定账号');
     }
-    final response = await api.fetchTimetable(
-      xnm: xnm,
-      xqm: xqm,
-      totalWeeks: totalWeeks,
-    );
-    _remoteCourses = response.courses;
-    // 注意：这里**不**清空 _weeklySkips —— 用户做的本周调课要跨同步保留；
-    // 远端 id 变了的旧记录只是不再命中，放着不影响显示（有 1..62 的范围过滤）。
-    _student = response.student;
-    final syncedAt = DateTime.now();
-    _cacheTime = syncedAt;
-    notifyListeners();
-    // 先通知 UI 再落盘：课表立刻可见，写 SecureStorage 的几毫秒不挡首帧。
-    // 落盘失败不影响本次同步（TimetableCacheStore.save 内部已吞异常）。
-    await _saveTimetableCache(syncedAt);
-    return SyncResult(
-      courseCount: courses.length,
-      studentName: _student?.name,
-    );
+    try {
+      final response = await api.fetchTimetable(
+        xnm: xnm,
+        xqm: xqm,
+        totalWeeks: totalWeeks,
+      );
+      _remoteCourses = response.courses;
+      // 注意：这里**不**清空 _weeklySkips —— 用户做的本周调课要跨同步保留；
+      // 远端 id 变了的旧记录只是不再命中，放着不影响显示（有 1..62 的范围过滤）。
+      _student = response.student;
+      final syncedAt = DateTime.now();
+      _cacheTime = syncedAt;
+      // 同步成功 = 登录态有效：顺手清掉过期标记，课表页的过期横幅随之消失。
+      _sessionExpired = false;
+      notifyListeners();
+      // 先通知 UI 再落盘：课表立刻可见，写 SecureStorage 的几毫秒不挡首帧。
+      // 落盘失败不影响本次同步（TimetableCacheStore.save 内部已吞异常）。
+      await _saveTimetableCache(syncedAt);
+      return SyncResult(
+        courseCount: courses.length,
+        studentName: _student?.name,
+      );
+    } on NtuAuthExpiredException {
+      // 继续抛出（profile / 课表页据此引导登录）；这里只负责把状态告诉 UI。
+      _markSessionExpired();
+      rethrow;
+    }
   }
 
   /// 把当前同步课表写进本机缓存（只写课程 + 缓存时间 + 学年学期）。
@@ -808,6 +873,8 @@ class CourseRepository extends ChangeNotifier {
     // 和 custom 一样保留 _weeklySkips：手工副本还在，重新登录后原课该藏还得藏
     _student = null;
     _cacheTime = null;
+    // 用户主动解绑：不再提示「登录已过期」，回到未绑定状态由「去登录」引导。
+    _sessionExpired = false;
     clearStudyCache();
     // 解绑即清课表缓存：不留上一个账号的课表在本机
     await _cacheStore.clear();

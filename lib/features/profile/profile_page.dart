@@ -60,6 +60,8 @@ class ProfilePage extends StatelessWidget {
           messenger.showSnackBar(const SnackBar(content: Text('重新登录后同步仍失败，请稍后重试')));
           return;
         }
+        // 登录过期是明确可引导的状态，先给一句人话，再弹重新登录对话框。
+        messenger.showSnackBar(const SnackBar(content: Text('登录已过期，请重新登录')));
         final ok = await handleSessionExpired(context);
         if (ok && context.mounted) {
           // 重新登录成功后自动重试一次同步
@@ -197,6 +199,8 @@ class ProfilePage extends StatelessWidget {
                 )
               else
                 AppCard(
+                  // 登录过期时整张卡片就是「重新登录」入口；正常状态不可点。
+                  onTap: repo.sessionExpired ? () => _openLogin(context) : null,
                   child: Row(
                     children: [
                       Container(
@@ -227,8 +231,15 @@ class ProfilePage extends StatelessWidget {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              _studentSubtitle(student),
-                              style: TextStyle(fontSize: 11.5, color: sub),
+                              // 登录过期比「学生信息待同步」更要紧：直接把副标题换成
+                              // 重新登录引导，卡片本身也可点（见上面的 onTap）。
+                              repo.sessionExpired
+                                  ? '登录已过期，点这里重新登录'
+                                  : _studentSubtitle(student),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: repo.sessionExpired ? AppColors.red : sub,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
