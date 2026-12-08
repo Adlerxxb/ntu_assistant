@@ -321,15 +321,15 @@ class CourseRepository extends ChangeNotifier {
           ),
         );
       } catch (_) {
-        // 桥接创建失败（平台不支持 / WebView 异常）：退回 Dart http 再装一次
+        // 桥接装不上（平台不支持 / WebView 异常）：真机上不再退回 Dart http，
+        // 因为学校网关对 http 一律 901，装了也同步不了，反而会弹看不懂的错。
         await _releaseApi();
       }
-    }
-    if (_api == null) {
+    } else {
+      // Web 端没有 WebView，只能用 Dart http（Web 预览不支持真实登录）
       try {
         await _installWithoutSync(snapshot.cookie, null);
       } catch (_) {
-        // 会话装不上就当未绑定：缓存还在，「课表」页照常显示上次的课
         await _releaseApi();
       }
     }
@@ -412,23 +412,11 @@ class CourseRepository extends ChangeNotifier {
   /// - http 也报登录过期 → 确认失效，清会话（缓存保留）；
   /// - http 其它错误（断网 / WAF 拦截） → 判不了，保留会话快照与缓存，只释放当前实例。
   Future<void> _confirmAuthExpiredInBackground() async {
-    final cookie = _api?.cookie;
-    // _transport 为 null = 当前就是 Dart http，它的「登录过期」结论直接可信
-    if (cookie == null || kIsWeb || _transport == null) {
-      await _clearExpiredSession();
-      return;
-    }
-    await _releaseApi();
-    try {
-      await _installAndSync(cookie, null);
-    } on NtuAuthExpiredException {
-      // http 也用同一份 Cookie 报过期：确认失效，清会话（缓存保留、过期标记保留）
-      _markSessionExpired();
-      await _clearExpiredSession();
-    } catch (_) {
-      await _releaseApi();
-      notifyListeners();
-    }
+    // 本校网关会拦截 Dart http（固定返回非标准 HTTP 901），所以 http 复核
+    // 既拿不到可信结论、还会把一个看不懂的 901 抛给用户；而桥接（WebView）
+    // 报「被重定向到统一身份认证」就是权威的过期结论。
+    // 因此这里直接按过期处理：清会话（保留课表缓存与过期标记，UI 引导重新登录）。
+    await _clearExpiredSession();
   }
 
   // ---------------------------------------------------------------------------
@@ -481,40 +469,34 @@ class CourseRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 绑定策略：先 Dart http；被 WAF 拦住或其它非登录态失败时，再用 WebView 桥接重试一次。
+  /// 绑定策略：**非 Web 端优先 WebView 桥接**（只有它绕得开学校网关），
+  /// 平台没有桥接实现时才退回 Dart http；Web 端直接用 http。
   ///
-  /// Web 端没有 WebView（桥接实现会抛 UnsupportedError），所以 `kIsWeb` 时直接
-  /// 把 http 的原始错误抛出去，绝不让 Web 预览走到桥接。
+  /// 早期版本是「http 优先、失败再桥接」，但本校 http 必定 901，等于每次都要
+  /// 先白等一次超时、还有把 901 暴露给用户的风险，所以改成桥接优先。
   Future<SyncResult> _syncWithBridgeFallback(String cookie) async {
-    try {
-      return await _installAndSync(cookie, null);
-    } catch (error, stack) {
-      if (error is NtuAuthExpiredException) {
-        _markSessionExpired();
-      }
-      await _releaseApi();
-      if (error is NtuAuthExpiredException || kIsWeb) {
-        // 登录态问题换传输层也没用；Web 端没有 WebView 可用。
-        Error.throwWithStackTrace(error, stack);
-      }
+    if (!kIsWeb) {
       try {
         return await _installAndSync(
           cookie,
           NtuBridgeTransport(startUrl: _bridgeStartUrl, cookie: cookie),
         );
-      } catch (bridgeError, bridgeStack) {
-        if (bridgeError is NtuAuthExpiredException) {
-          _markSessionExpired();
-        }
+      } catch (error, stack) {
+        if (error is NtuAuthExpiredException) _markSessionExpired();
         await _releaseApi();
-        if (bridgeError is UnsupportedError ||
-            bridgeError is UnimplementedError) {
-          // 平台不支持 WebView 桥接（如 Web 预览 / 没有头实现的目标平台）：
-          // 抛原始 http 错误，别把「平台不支持」暴露给用户。
+        if (error is! UnsupportedError && error is! UnimplementedError) {
+          // 桥接真实失败（过期 / 网络 / 协议）：原样抛给 UI 引导处理
           Error.throwWithStackTrace(error, stack);
         }
-        Error.throwWithStackTrace(bridgeError, bridgeStack);
+        // 只有「平台不支持桥接」才继续往下走 http
       }
+    }
+    try {
+      return await _installAndSync(cookie, null);
+    } catch (error, stack) {
+      if (error is NtuAuthExpiredException) _markSessionExpired();
+      await _releaseApi();
+      Error.throwWithStackTrace(error, stack);
     }
   }
 

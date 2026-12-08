@@ -4,7 +4,7 @@
 /// 发版时同步修改 pubspec.yaml 的 `version: x.y.z+n` 和下面的
 /// [kAppVersion] / [kAppBuildNumber]，两处不一致属于发版事故。
 const String kAppName = '通大课表';
-const String kAppVersion = '0.1.0';
-const String kAppBuildNumber = '1';
+const String kAppVersion = '0.1.1';
+const String kAppBuildNumber = '2';
 const String kAppVersionLabel = 'v$kAppVersion ($kAppBuildNumber)';
 const String kAppTagline = '南通大学学生课表助手（非官方）';
